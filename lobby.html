@@ -1,1 +1,171 @@
 
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Addis Bingo Lobby</title>
+<style>
+body {
+  background:#101827;
+  color:white;
+  font-family:Arial;
+  text-align:center;
+  padding:15px;
+}
+h1 {color:#f5c542}
+button {
+  background:#f5c542;
+  border:0;
+  border-radius:10px;
+  padding:12px;
+  font-weight:bold;
+  margin:5px;
+}
+#cards {
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:10px;
+  margin-top:20px;
+}
+.card {
+  background:#243247;
+  border:2px solid #43536a;
+  border-radius:10px;
+  padding:10px;
+  cursor:pointer;
+}
+.card.selected {
+  border:3px solid #35d07f;
+  background:#18523e;
+}
+.numbers {
+  display:grid;
+  grid-template-columns:repeat(5,1fr);
+  gap:3px;
+  margin-top:8px;
+}
+.numbers span {
+  background:white;
+  color:#101827;
+  padding:5px 1px;
+  border-radius:3px;
+  font-size:11px;
+}
+#timer {font-size:28px;color:#f5c542}
+</style>
+</head>
+<body>
+
+<h1>🎱 ADDIS BINGO</h1>
+<h2>Choose Your Bingo Cards</h2>
+
+<p>Select up to 2 cards from 20 available.</p>
+
+<button onclick="joinGame()">JOIN NEXT GAME</button>
+
+<h2 id="timer">20</h2>
+<p id="status">Waiting to join a game</p>
+<p id="selected">Selected: 0 / 2</p>
+
+<div id="cards"></div>
+
+<script>
+let selected = [];
+let seconds = 20;
+let timerInterval;
+let locked = false;
+
+function makeCard() {
+  let card = [];
+
+  for (let col = 0; col < 5; col++) {
+    let nums = [];
+
+    while (nums.length < 5) {
+      let n = Math.floor(Math.random() * 15) + col * 15 + 1;
+      if (!nums.includes(n)) nums.push(n);
+    }
+
+    card.push(nums);
+  }
+
+  card[2][2] = "FREE";
+  return card;
+}
+
+let allCards = Array.from({length:20}, makeCard);
+
+function displayCards() {
+  const area = document.getElementById("cards");
+  area.innerHTML = "";
+
+  allCards.forEach((card, index) => {
+    let div = document.createElement("div");
+    div.className = "card";
+    div.id = "card" + index;
+
+    let html = "<b>BINGO CARD " + (index+1) + "</b>";
+    html += '<div class="numbers">';
+
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 5; col++) {
+        html += "<span>" + card[col][row] + "</span>";
+      }
+    }
+
+    html += "</div>";
+    div.innerHTML = html;
+    div.onclick = () => selectCard(index);
+    area.appendChild(div);
+  });
+}
+
+function selectCard(index) {
+  if (locked || !timerInterval) return;
+
+  if (selected.includes(index)) {
+    selected = selected.filter(x => x !== index);
+  } else {
+    if (selected.length >= 2) {
+      alert("Maximum 2 cards allowed!");
+      return;
+    }
+    selected.push(index);
+  }
+
+  document.querySelectorAll(".card").forEach((el, i) => {
+    el.classList.toggle("selected", selected.includes(i));
+  });
+
+  document.getElementById("selected").innerText =
+    "Selected: " + selected.length + " / 2";
+}
+
+function joinGame() {
+  if (timerInterval) return;
+
+  document.getElementById("status").innerText =
+    "Choose your cards!";
+
+  timerInterval = setInterval(() => {
+    seconds--;
+    document.getElementById("timer").innerText = seconds;
+
+    if (seconds <= 0) {
+      clearInterval(timerInterval);
+      locked = true;
+
+      document.getElementById("status").innerText =
+        "Selection closed! Game is ready.";
+
+      document.querySelectorAll(".card").forEach(el => {
+        el.style.cursor = "default";
+      });
+    }
+  }, 1000);
+}
+
+displayCards();
+</script>
+</body>
+</html>
