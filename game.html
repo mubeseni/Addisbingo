@@ -1,0 +1,141 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Addis Bingo Game</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+body{background:#101827;color:white;font-family:Arial;text-align:center;padding:12px}
+h1{color:#f5c542}
+button{background:#f5c542;border:0;padding:10px;border-radius:8px;margin:5px}
+#called{display:flex;flex-wrap:wrap;justify-content:center;gap:5px}
+#called span{background:#243247;padding:8px;border-radius:5px}
+#boards{display:grid;grid-template-columns:1fr;gap:15px}
+.board{max-width:360px;margin:auto;width:100%}
+.numbers{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.cell{background:white;color:#101827;padding:12px 2px;border-radius:5px}
+.marked{background:#35d07f}
+</style>
+</head>
+<body>
+<h1>🎱 ADDIS BINGO</h1>
+<h2 id="status">Loading game...</h2>
+<p>Called numbers</p>
+<div id="called"></div>
+<p>
+<button onclick="setAuto(true)">Automatic ON</button>
+<button onclick="setAuto(false)">Automatic OFF</button>
+</p>
+<div id="boards"></div>
+<p><button onclick="claim()">CLAIM BINGO</button></p>
+<p id="message"></p>
+
+<script>
+const API="https://korea-element-judge-unified.trycloudflare.com";
+const tg=window.Telegram.WebApp;
+tg.ready();tg.expand();
+const init_data=tg.initData;
+let state=null;
+let busy=false;
+
+async function post(path,data={}){
+ const r=await fetch(API+path,{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({init_data,...data})
+ });
+ const result=await r.json();
+ if(!r.ok)throw new Error(result.detail||"Request failed");
+ return result;
+}
+
+async function refresh(){
+ if(busy||!init_data)return;
+ busy=true;
+ try{
+  state=await post("/game-screen");
+  document.getElementById("status").innerText=
+   "Game "+state.game_id+" — "+state.status;
+
+  document.getElementById("called").innerHTML=
+   (state.called_numbers||[]).map(n=>"<span>"+n+"</span>").join("");
+
+  const area=document.getElementById("boards");
+  area.innerHTML="";
+
+  for(const card of state.cards||[]){
+   const markData=await post("/card-marks",{
+    card_number:card.card_number
+   });
+   const marks=markData.marks;
+   const board=document.createElement("div");
+   board.className="board";
+   board.innerHTML="<h3>Card "+card.card_number+"</h3>";
+
+   const grid=document.createElement("div");
+   grid.className="numbers";
+
+   for(let row=0;row<5;row++){
+    for(let col=0;col<5;col++){
+     const value=card.numbers[col][row];
+     const cell=document.createElement("div");
+     cell.className="cell";
+     cell.innerText=value;
+
+     const marked=value==="FREE"||
+      (Array.isArray(marks)&&marks.includes(value))||
+      (marks&&typeof marks==="object"&&marks[value]===true);
+
+     if(marked)cell.classList.add("marked");
+
+     if(value!=="FREE"&&!state.auto_mark){
+      cell.onclick=async()=>{
+       try{
+        await post("/manual-mark",{
+         card_number:card.card_number,
+         number:value
+        });
+        await refresh();
+       }catch(e){
+        document.getElementById("message").innerText=e.message;
+       }
+      };
+     }
+     grid.appendChild(cell);
+    }
+   }
+   board.appendChild(grid);
+   area.appendChild(board);
+  }
+ }catch(e){
+  document.getElementById("message").innerText=e.message;
+ }
+ busy=false;
+}
+
+async function setAuto(enabled){
+ try{
+  await post("/auto-mark",{enabled});
+  await refresh();
+ }catch(e){
+  document.getElementById("message").innerText=e.message;
+ }
+}
+
+async function claim(){
+ try{
+  const result=await post("/claim-bingo");
+  document.getElementById("message").innerText=
+   JSON.stringify(result);
+  await refresh();
+ }catch(e){
+  document.getElementById("message").innerText=e.message;
+ }
+}
+
+refresh();
+setInterval(refresh,3000);
+</script>
+</body>
+</html>
