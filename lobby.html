@@ -4,168 +4,133 @@
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Addis Bingo Lobby</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-body {
-  background:#101827;
-  color:white;
-  font-family:Arial;
-  text-align:center;
-  padding:15px;
-}
-h1 {color:#f5c542}
-button {
-  background:#f5c542;
-  border:0;
-  border-radius:10px;
-  padding:12px;
-  font-weight:bold;
-  margin:5px;
-}
-#cards {
-  display:grid;
-  grid-template-columns:repeat(2,1fr);
-  gap:10px;
-  margin-top:20px;
-}
-.card {
-  background:#243247;
-  border:2px solid #43536a;
-  border-radius:10px;
-  padding:10px;
-  cursor:pointer;
-}
-.card.selected {
-  border:3px solid #35d07f;
-  background:#18523e;
-}
-.numbers {
-  display:grid;
-  grid-template-columns:repeat(5,1fr);
-  gap:3px;
-  margin-top:8px;
-}
-.numbers span {
-  background:white;
-  color:#101827;
-  padding:5px 1px;
-  border-radius:3px;
-  font-size:11px;
-}
-#timer {font-size:28px;color:#f5c542}
+body{background:#101827;color:white;font-family:Arial;text-align:center;padding:12px}
+h1{color:#f5c542}
+#timer{font-size:30px;color:#f5c542}
+#cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.card{background:#243247;padding:8px;border:2px solid #43536a;border-radius:10px}
+.card.selected{border:3px solid #35d07f}
+.card.taken{opacity:.35}
+.numbers{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-top:7px}
+.numbers span{background:white;color:#101827;padding:6px 1px;border-radius:3px;font-size:11px}
+button{background:#f5c542;border:0;padding:10px;border-radius:8px}
 </style>
 </head>
 <body>
-
 <h1>🎱 ADDIS BINGO</h1>
-<h2>Choose Your Bingo Cards</h2>
-
-<p>Select up to 2 cards from 20 available.</p>
-
-<button onclick="joinGame()">JOIN NEXT GAME</button>
-
-<h2 id="timer">20</h2>
-<p id="status">Waiting to join a game</p>
-<p id="selected">Selected: 0 / 2</p>
-
+<h2>Choose Your Cards</h2>
+<p>Choose up to 2 cards</p>
+<div id="timer">--</div>
+<p id="status">Loading lobby...</p>
+<p id="selected"></p>
 <div id="cards"></div>
 
 <script>
-let selected = [];
-let seconds = 20;
-let timerInterval;
-let locked = false;
+const API="https://korea-element-judge-unified.trycloudflare.com";
+const tg=window.Telegram.WebApp;
+tg.ready();tg.expand();
 
-function makeCard() {
-  let card = [];
+const init_data=tg.initData;
+let cards=[];
+let lobby=null;
+let busy=false;
 
-  for (let col = 0; col < 5; col++) {
-    let nums = [];
+async function post(path,data={}){
+ const r=await fetch(API+path,{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({init_data,...data})
+ });
+ const result=await r.json();
+ if(!r.ok)throw new Error(result.detail||"Request failed");
+ return result;
+}
 
-    while (nums.length < 5) {
-      let n = Math.floor(Math.random() * 15) + col * 15 + 1;
-      if (!nums.includes(n)) nums.push(n);
-    }
+function render(){
+ if(!lobby)return;
+ document.getElementById("selected").innerText=
+  "Selected: "+lobby.my_cards.length+" / 2";
 
-    card.push(nums);
+ const area=document.getElementById("cards");
+ area.innerHTML="";
+
+ cards.forEach(card=>{
+  const n=card.numbers;
+  const div=document.createElement("div");
+  const selected=lobby.my_cards.includes(card.card_number);
+  const taken=lobby.taken_cards.includes(card.card_number);
+
+  div.className="card"+(selected?" selected":"")+
+   (taken&&!selected?" taken":"");
+
+  div.innerHTML="<b>CARD "+card.card_number+"</b><div class='numbers'>"+
+   Array.from({length:5},(_,row)=>
+    Array.from({length:5},(_,col)=>
+     "<span>"+n[col][row]+"</span>"
+    ).join("")
+   ).join("")+"</div>";
+
+  if(!taken&&!selected){
+   div.onclick=()=>selectCard(card.card_number);
   }
-
-  card[2][2] = "FREE";
-  return card;
+  area.appendChild(div);
+ });
 }
 
-let allCards = Array.from({length:20}, makeCard);
+async function refresh(){
+ if(busy||!init_data)return;
+ busy=true;
+ try{
+  const data=await post("/lobby");
+  lobby=data;
 
-function displayCards() {
-  const area = document.getElementById("cards");
-  area.innerHTML = "";
+  document.getElementById("timer").innerText=
+   data.status==="selecting"?data.seconds_left+" seconds":
+   data.status.toUpperCase();
 
-  allCards.forEach((card, index) => {
-    let div = document.createElement("div");
-    div.className = "card";
-    div.id = "card" + index;
+  document.getElementById("status").innerText=
+   data.spectating?"You are watching this game.":
+   data.status==="selecting"?"Choose your cards":
+   "Game in progress";
 
-    let html = "<b>BINGO CARD " + (index+1) + "</b>";
-    html += '<div class="numbers">';
+  render();
 
-    for (let row = 0; row < 5; row++) {
-      for (let col = 0; col < 5; col++) {
-        html += "<span>" + card[col][row] + "</span>";
-      }
-    }
-
-    html += "</div>";
-    div.innerHTML = html;
-    div.onclick = () => selectCard(index);
-    area.appendChild(div);
-  });
-}
-
-function selectCard(index) {
-  if (locked || !timerInterval) return;
-
-  if (selected.includes(index)) {
-    selected = selected.filter(x => x !== index);
-  } else {
-    if (selected.length >= 2) {
-      alert("Maximum 2 cards allowed!");
-      return;
-    }
-    selected.push(index);
+  if(data.status==="playing"){
+   location.href="game.html";
   }
-
-  document.querySelectorAll(".card").forEach((el, i) => {
-    el.classList.toggle("selected", selected.includes(i));
-  });
-
-  document.getElementById("selected").innerText =
-    "Selected: " + selected.length + " / 2";
+ }catch(e){
+  document.getElementById("status").innerText=e.message;
+ }
+ busy=false;
 }
 
-function joinGame() {
-  if (timerInterval) return;
-
-  document.getElementById("status").innerText =
-    "Choose your cards!";
-
-  timerInterval = setInterval(() => {
-    seconds--;
-    document.getElementById("timer").innerText = seconds;
-
-    if (seconds <= 0) {
-      clearInterval(timerInterval);
-      locked = true;
-
-      document.getElementById("status").innerText =
-        "Selection closed! Game is ready.";
-
-      document.querySelectorAll(".card").forEach(el => {
-        el.style.cursor = "default";
-      });
-    }
-  }, 1000);
+async function selectCard(number){
+ try{
+  await post("/select-card",{card_number:number});
+  await refresh();
+ }catch(e){
+  document.getElementById("status").innerText=e.message;
+ }
 }
 
-displayCards();
+async function start(){
+ if(!init_data){
+  document.getElementById("status").innerText="Open inside Telegram.";
+  return;
+ }
+ try{
+  const r=await fetch(API+"/cards");
+  const data=await r.json();
+  cards=data.cards;
+  await refresh();
+  setInterval(refresh,2000);
+ }catch(e){
+  document.getElementById("status").innerText=e.message;
+ }
+}
+start();
 </script>
 </body>
 </html>
